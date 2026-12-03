@@ -385,7 +385,7 @@ function mergeImport(state, incoming, todayISO, locked) {
     const mine = state.tasks.filter(t => t.board === b.id);
     incoming.tasks.filter(t => t.board === nb.id).forEach(nt => {
       const old = mine.find(t => t.key === nt.key);
-      if (!old) { nt.board = b.id; nt.id = 't' + Date.now().toString(36) + '_' + (nuevos++) + '_' + nt.src.row; state.tasks.push(nt); return; }
+      if (!old) { nt.board = b.id; nt.id = typeof newId === 'function' ? newId() : 't' + Date.now().toString(36) + '_' + nuevos + '_' + nt.src.row; nuevos++; state.tasks.push(nt); return; }
       const changed = old.avance !== nt.avance || old.comentario !== nt.comentario || old.detalle !== nt.detalle || norm(old.estado) !== norm(nt.estado);
       if (changed) {
         const txt = old.comentario !== nt.comentario && nt.comentario ? nt.comentario : old.detalle !== nt.detalle && nt.detalle ? nt.detalle : 'Actualizado desde el Excel';
@@ -477,8 +477,8 @@ const CORE = { norm, guessField, analyzeWorkbook, buildFromWorkbook, mergeImport
 </script>
 <script>
 /* ===== Gestión Comercial: reuniones, tareas y puente con Excel ===== */
-const LS = 'cre-gestion-v3', LS_TPL = 'cre-gestion-plantilla-v3', LS_USER = 'cre-gestion-usuario-v3';
-try { ['cre-seguimiento-v1', 'cre-seguimiento-plantilla', 'cre-seguimiento-v2', 'cre-seguimiento-plantilla-v2', 'cre-seguimiento-usuario', 'cre-db-v1'].forEach(k => localStorage.removeItem(k)); } catch (e) { }
+const LS_TPL = 'cre-gestion-plantilla-v3';
+try { ['cre-seguimiento-v1', 'cre-seguimiento-plantilla', 'cre-seguimiento-v2', 'cre-seguimiento-plantilla-v2', 'cre-seguimiento-usuario', 'cre-db-v1', 'cre-gestion-v3', 'cre-gestion-usuario-v3'].forEach(k => localStorage.removeItem(k)); } catch (e) { }
 const EXCELJS_URL = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
 const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
 const $ = s => document.querySelector(s);
@@ -493,17 +493,12 @@ const diffDays = (a, b) => Math.round((isoToDate(a) - isoToDate(b)) / 864e5);
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const fmt = iso => iso ? iso.split('-').reverse().join('/') : 'Sin fecha';
 const fmtD = iso => iso ? `${DIAS[isoToDate(iso).getUTCDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}` : 'Sin fecha';
-const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const uid = () => newId();
 const LOGO = $('#logoData').textContent.trim();
 
 let S, user = null, route = 'dashboard', tplBuf = null;
 let ui = { board: 'todos', q: '', filtro: 'abiertas', kanban: false, f: { dept: '', prio: '', from: '', to: '' }, calMode: 'Mes', cursor: today(), panel: null, meet: null, imp: null, ob: null, msg: '', reply: null, showVenc: false, edit: false, repDone: false, actaId: null };
 
-/* evidencias: se guardan en IndexedDB para no llenar el almacenamiento del navegador */
-const EV = { db: null, mem: {},
-  ready: new Promise(r => { try { const q = indexedDB.open('cre-evidencias', 1); q.onupgradeneeded = () => q.result.createObjectStore('f'); q.onsuccess = () => { EV.db = q.result; r(); }; q.onerror = () => r(); } catch (e) { r(); } }),
-  async put(k, blob) { await EV.ready; if (!EV.db) { EV.mem[k] = blob; return; } return new Promise(r => { try { const tx = EV.db.transaction('f', 'readwrite'); tx.objectStore('f').put(blob, k); tx.oncomplete = () => r(); tx.onerror = () => { EV.mem[k] = blob; r(); }; } catch (e) { EV.mem[k] = blob; r(); } }); },
-  async get(k) { await EV.ready; if (EV.mem[k]) return EV.mem[k]; if (!EV.db) return null; return new Promise(r => { try { const q = EV.db.transaction('f').objectStore('f').get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); } catch (e) { r(null); } }); } };
 
 function cat(e) { const n = norm(e); if (/realiz|complet|hecho|termin|cerrad/.test(n)) return 'hecho'; if (/revis/.test(n)) return 'rev'; if (/curso|proceso|ejecuc/.test(n)) return 'curso'; if (/stand|espera|paus|suspend/.test(n)) return 'pausa'; return 'pend'; }
 const prioCat = p => { const n = norm(p); return n.startsWith('a') ? 'Alta' : n.startsWith('m') ? 'Media' : n.startsWith('b') ? 'Baja' : ''; };
@@ -530,14 +525,138 @@ const cumpl = t => t.closed && t.vence ? (t.closed <= t.vence ? 'A tiempo' : 'Fu
 const CANAL = { app: 'la aplicación', correo: 'correo electrónico', whatsapp: 'WhatsApp', chatbot: 'el chatbot de CRE' };
 const PRONTO = { whatsapp: true, chatbot: true };
 const canalTxt = () => { const c = Object.keys(CANAL).filter(k => P().canales[k] && !PRONTO[k]).map(k => k === 'correo' && P().correo ? `${CANAL[k]} (${P().correo})` : CANAL[k]); return c.length > 1 ? c.slice(0, -1).join(', ') + ' y ' + c[c.length - 1] : c[0] || CANAL.app; };
-const defPass = u => `CRE-${u.username}-2026!`;
 function defPrefs(isAdmin) { return { done: false, chart: 'circulo', canales: { app: true, correo: false, whatsapp: false, chatbot: false }, size: 'normal', dias: 2, grupo: 'responsable',
   bloques: { kpis: true, subg: isAdmin, tableros: !isAdmin, dist: true, evol: true, reunion: true, venc: false, com: false, grupos: false, datos: false }, cols: { resp: true, vence: true, prio: false }, nav: { reportes: true, comunicacion: true, recordatorios: true } }; }
 
-function seedState() { const F = JSON.parse($('#seed').textContent);
-  return { v: 3, depts: F.depts, users: F.users.map(u => ({ ...u, pass: defPass(u) })), perms: { crear: true, editar: true, importar: true, avanceGer: true }, prefsBy: {}, boards: [], tasks: [], meetings: [], anuncios: [], tplSource: 'none' }; }
-function loadState() { try { const raw = get(LS); if (raw) { const s = JSON.parse(raw); if (s && s.v === 3 && s.tasks && s.boards && s.users) return s; } } catch (e) { } return seedState(); }
-const save = () => put(LS, JSON.stringify(S));
+/* ---------- base de datos compartida (Supabase) ---------- */
+const SB_URL = 'https://vbcpjucwoaovboymlsti.supabase.co', SB_KEY = 'sb_publishable_2enDehigG5j_QYKSUDcLGw_RT5xBxSo';
+const SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js';
+let sb = null, snap = null, chain = Promise.resolve(), syncTimer = null, busySync = false, lastSync = 0, reloadTimer = null, rtChan = null, entering = false, recovering = false;
+const isUUID = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''));
+const newId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+const nz = v => v === '' || v === undefined ? null : v;
+const num = v => Number.isFinite(+v) && v !== null && v !== '' ? Math.max(0, Math.min(100, Math.round(+v))) : null;
+const TB = { subgerencias: { key: 'sigla', ins: false, del: false }, permisos: { key: 'id', ins: false, del: false }, usuarios_iniciales: { key: 'email' },
+  tableros: { key: 'id' }, reuniones: { key: 'id' }, tareas: { key: 'id' }, avances: { key: 'id' }, anuncios: { key: 'id' }, respuestas: { key: 'id' }, preferencias: { key: 'usuario', upsert: true } };
+const ORDER = Object.keys(TB);
+const seedDepts = () => JSON.parse($('#seed').textContent).depts;
+
+/* estado de la app -> filas de la base */
+function toRows() { const R = {};
+  R.subgerencias = Object.entries(S.depts).map(([sigla, nombre]) => ({ sigla, nombre }));
+  R.permisos = [{ id: true, crear: !!S.perms.crear, editar: !!S.perms.editar, importar: !!S.perms.importar, avance_ger: !!S.perms.avanceGer }];
+  if (admin()) R.usuarios_iniciales = S.autorizados.map(a => ({ email: a.email, nombre: a.nombre, rol: a.rol, subgerencia: a.rol === 'gerente' ? null : a.subgerencia }));
+  R.tableros = S.boards.map(b => ({ id: b.id, nombre: b.name, subgerencia: nz(b.area), hoja: nz(b.sheet), fila_encabezado: b.headerRow ?? null, columnas: b.cols || {}, columnas_extra: b.extraCols || [], estados: b.estados || [], prioridades: b.prioridades || [], responsables: b.responsables || [], oculto: !!b.hidden, auto: !!b.auto }));
+  R.reuniones = S.meetings.map(m => ({ id: m.id, titulo: m.titulo, fecha: m.fecha, hora: m.hora, modalidad: m.modalidad, enlace: m.link || '', agenda: m.agenda || '', estado: m.estado, convocadas: m.conv || [] }));
+  R.tareas = []; R.avances = [];
+  S.tasks.forEach(t => { R.tareas.push({ id: t.id, tablero: t.board, titulo: t.title, estado: t.estado || '', prioridad: t.prioridad || '', responsable: t.responsable || '', subgerencia: t.dept, inicio: nz(t.inicio), vence: nz(t.vence), avance: num(t.avance) || 0, detalle: t.detalle || '', comentario: t.comentario || '', extra: t.extra || {}, reunion: nz(t.meeting), cierre: nz(t.closed), transversal: !!t.transversal, origen: t.origin === 'ger' ? 'ger' : 'sub', fila_excel: (t.src && t.src.row) || null, clave_excel: t.key || null, cambios: t.dirty || {} });
+    t.hist.forEach((h, i) => { if (!h.id) h.id = newId(); R.avances.push({ id: h.id, tarea: t.id, fecha: nz(h.f), porcentaje: num(h.p), texto: h.t || '', autor: h.by || '', reunion: nz(h.m), evidencia_ruta: h.ev || null, evidencia_nombre: h.evName || null, orden: i }); }); });
+  R.anuncios = S.anuncios.map(a => ({ id: a.id, titulo: a.titulo, texto: a.texto, fecha: a.fecha, para: a.para || [], pedir_confirmacion: !!a.confirmar }));
+  R.respuestas = []; S.anuncios.forEach(a => a.resp.forEach(r => { if (!r.id) r.id = newId(); R.respuestas.push({ id: r.id, anuncio: a.id, subgerencia: r.area, tipo: r.tipo, texto: r.texto || '', fecha: r.fecha }); }));
+  R.preferencias = S.prefsBy[user.id] ? [{ usuario: user.id, datos: S.prefsBy[user.id] }] : [];
+  return R; }
+function rowsMap(R) { const M = {}; for (const t in R) M[t] = new Map(R[t].map(r => [String(r[TB[t].key]), JSON.stringify(r)])); return M; }
+
+/* filas de la base -> estado de la app */
+function mergePrefs(base, d) { const o = { ...base, ...(d || {}) }; ['canales', 'bloques', 'cols', 'nav'].forEach(k => { o[k] = { ...base[k], ...((d || {})[k] || {}) }; }); return o; }
+function fromDb(D, meId) {
+  const order = Object.keys(seedDepts()), rank = k => { const i = order.indexOf(k); return i < 0 ? 99 : i; };
+  const depts = {}; D.subgerencias.slice().sort((a, b) => rank(a.sigla) - rank(b.sigla) || a.sigla.localeCompare(b.sigla)).forEach(s => { depts[s.sigla] = s.nombre; });
+  const users = D.perfiles.map(p => ({ id: p.id, email: p.email, nombre: p.nombre, username: p.email.split('@')[0], role: p.rol === 'gerente' ? 'admin' : 'dept', dept: p.subgerencia || '' }))
+    .sort((a, b) => (a.role === 'admin' ? -1 : 0) - (b.role === 'admin' ? -1 : 0) || rank(a.dept) - rank(b.dept) || a.nombre.localeCompare(b.nombre));
+  const pm = D.permisos[0] || {}, perms = { crear: pm.crear !== false, editar: pm.editar !== false, importar: pm.importar !== false, avanceGer: pm.avance_ger !== false };
+  const byC = (a, b) => String(a.creado || '').localeCompare(String(b.creado || ''));
+  const boards = D.tableros.slice().sort(byC).map(b => ({ id: b.id, name: b.nombre, sheet: b.hoja || null, area: b.subgerencia || '', headerRow: b.fila_encabezado ?? undefined, cols: b.columnas || {}, extraCols: b.columnas_extra || [], estados: b.estados || [], prioridades: b.prioridades || [], responsables: b.responsables || [], hidden: !!b.oculto, auto: !!b.auto }));
+  const H = {}; D.avances.forEach(a => (H[a.tarea] = H[a.tarea] || []).push(a));
+  const tasks = D.tareas.slice().sort((a, b) => byC(b, a) || (a.fila_excel ?? 1e9) - (b.fila_excel ?? 1e9)).map(t => ({ id: t.id, board: t.tablero, title: t.titulo, estado: t.estado, prioridad: t.prioridad, responsable: t.responsable, dept: t.subgerencia, inicio: t.inicio, vence: t.vence, avance: t.avance, detalle: t.detalle, comentario: t.comentario, extra: t.extra || {},
+    hist: (H[t.id] || []).sort((a, b) => (a.orden - b.orden) || byC(a, b)).map(a => { const h = { id: a.id, f: a.fecha, p: a.porcentaje, t: a.texto, by: a.autor }; if (a.reunion) h.m = a.reunion; if (a.evidencia_ruta) { h.ev = a.evidencia_ruta; h.evName = a.evidencia_nombre || 'evidencia'; } return h; }),
+    src: t.fila_excel ? { row: t.fila_excel } : null, key: t.clave_excel || undefined, dirty: t.cambios || {}, meeting: t.reunion || '', closed: t.cierre, transversal: !!t.transversal, origin: t.origen }));
+  const meetings = D.reuniones.slice().sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).map(m => ({ id: m.id, titulo: m.titulo, fecha: m.fecha, hora: m.hora, modalidad: m.modalidad, estado: m.estado, link: m.enlace, agenda: m.agenda, conv: m.convocadas || [] }));
+  const RS = {}; D.respuestas.forEach(r => (RS[r.anuncio] = RS[r.anuncio] || []).push({ id: r.id, area: r.subgerencia, tipo: r.tipo, texto: r.texto, fecha: r.fecha }));
+  const anuncios = D.anuncios.slice().sort(byC).map(a => ({ id: a.id, de: 'GC', fecha: a.fecha, titulo: a.titulo, texto: a.texto, para: a.para || [], confirmar: a.pedir_confirmacion, resp: RS[a.id] || [] }));
+  const me = users.find(u => u.id === meId), pr = D.preferencias.find(p => p.usuario === meId), prefsBy = {};
+  if (me) prefsBy[meId] = mergePrefs(defPrefs(me.role === 'admin'), pr && pr.datos);
+  const autorizados = (D.usuarios_iniciales || []).map(a => ({ email: a.email, nombre: a.nombre, rol: a.rol, subgerencia: a.subgerencia || '' }))
+    .sort((a, b) => (a.rol === 'gerente' ? -1 : 0) - (b.rol === 'gerente' ? -1 : 0) || rank(a.subgerencia) - rank(b.subgerencia) || a.email.localeCompare(b.email));
+  return { v: 4, depts, users, perms, prefsBy, boards, tasks, meetings, anuncios, autorizados, tplSource: get(LS_TPL) ? 'import' : 'none' };
+}
+async function fetchAll(t, key) { let out = [], from = 0;
+  for (;;) { const { data, error } = await sb.from(t).select('*').order(key, { ascending: true }).range(from, from + 999); if (error) throw error; out = out.concat(data || []); if (!data || data.length < 1000) return out; from += 1000; } }
+async function reloadAll(meId = user && user.id, retried = false) {
+  const keys = { subgerencias: 'sigla', perfiles: 'id', permisos: 'id', preferencias: 'usuario' }, D = {};
+  await Promise.all(['subgerencias', 'perfiles', 'permisos', 'tableros', 'reuniones', 'tareas', 'avances', 'anuncios', 'respuestas', 'preferencias'].map(async n => { D[n] = await fetchAll(n, keys[n] || 'id'); }));
+  let me = D.perfiles.find(p => p.id === meId);
+  if (!me) { if (retried) throw new Error('perfil'); const { data } = await sb.rpc('recuperar_perfil'); if (data !== true) throw new Error('perfil'); return reloadAll(meId, true); }
+  D.usuarios_iniciales = me.rol === 'gerente' ? await fetchAll('usuarios_iniciales', 'email') : [];
+  S = fromDb(D, meId); user = S.users.find(u => u.id === meId); snap = rowsMap(toRows()); }
+
+/* guardar: compara con lo último guardado y manda solo los cambios */
+function save() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
+function syncNow() { clearTimeout(syncTimer); syncTimer = null; chain = chain.then(doSync, doSync); return chain; }
+const flush = () => syncTimer ? syncNow() : chain;
+const must = async q => { const { error } = await q; if (error) throw error; };
+async function doSync() {
+  if (!sb || !user || !snap) return; busySync = true; lastSync = Date.now();
+  try { const cur = rowsMap(toRows());
+    for (const t of ORDER) { const a = snap[t] || new Map(), b = cur[t], sp = TB[t]; if (!b) continue; const ins = [], upd = [];
+      for (const [k, j] of b) { if (!a.has(k)) ins.push(JSON.parse(j)); else if (a.get(k) !== j) upd.push(JSON.parse(j)); }
+      if (sp.upsert) { if (ins.length + upd.length) await must(sb.from(t).upsert(ins.concat(upd))); continue; }
+      if (sp.ins !== false) for (let i = 0; i < ins.length; i += 1000) await must(sb.from(t).insert(ins.slice(i, i + 1000)));
+      for (const r of upd) await must(sb.from(t).update(r).eq(sp.key, r[sp.key])); }
+    for (const t of ORDER.slice().reverse()) { const a = snap[t], b = cur[t], sp = TB[t]; if (!a || !b || sp.del === false) continue;
+      let gone = [...a.keys()].filter(k => !b.has(k));
+      if (t === 'avances') { const tk = new Set(cur.tareas.keys()); gone = gone.filter(k => tk.has(JSON.parse(a.get(k)).tarea)); }
+      for (let i = 0; i < gone.length; i += 200) await must(sb.from(t).delete().in(sp.key, gone.slice(i, i + 200))); }
+    snap = cur;
+  } catch (e) { toast('No se pudo guardar el último cambio: ' + errTxt(e) + ' Se volvió a cargar lo guardado.'); try { await reloadAll(); render(); } catch (e2) { } }
+  finally { busySync = false; lastSync = Date.now(); } }
+function errTxt(e) { const m = String((e && (e.message || e.error_description)) || e || '');
+  if (/Failed to fetch|NetworkError|network/i.test(m)) return 'no hay conexión con la base de datos.';
+  if (/al menos un gerente/i.test(m)) return 'debe quedar al menos un gerente.';
+  if (/row-level security|permission denied|Solo Gerencia|protegid/i.test(m)) return 'tu rol no tiene permiso para ese cambio.';
+  return m.endsWith('.') ? m : m + '.'; }
+
+/* cambios hechos por otras personas: se recargan solos */
+function subscribe() { if (rtChan) sb.removeChannel(rtChan); rtChan = sb.channel('organizador').on('postgres_changes', { event: '*', schema: 'public' }, onRemote).subscribe(); }
+function onRemote() { if (busySync || syncTimer || Date.now() - lastSync < 2500) return; clearTimeout(reloadTimer); reloadTimer = setTimeout(remoteReload, 800); }
+async function remoteReload() { if (!user) return; const a = document.activeElement;
+  if (busySync || syncTimer || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.id !== 'q')) { reloadTimer = setTimeout(remoteReload, 3000); return; }
+  try { await reloadAll(); if (user) render(); } catch (e) { } }
+
+/* entrar y salir */
+async function enter(session) { if (entering) return; entering = true; ui.login = 'cargando'; ui.msg = ''; render();
+  try { const s = session || (await sb.auth.getSession()).data.session; if (!s) { ui.login = 'entrar'; return render(); }
+    await reloadAll(s.user.id); subscribe(); ui.login = 'entrar'; ui.ok = '';
+    const h = location.hash.replace('#', ''); if (h && !NAV.some(n => n && n[0] === h)) history.replaceState(null, '', '#dashboard'); go();
+  } catch (e) { user = null; S = null; ui.login = 'entrar';
+    if (e && e.message === 'perfil') { try { await sb.auth.signOut(); } catch (x) { } ui.msg = 'Tu correo no está autorizado en la aplicación. Pide a Gerencia que lo agregue.'; }
+    else ui.msg = 'No se pudo cargar la información: ' + errTxt(e);
+    render(); }
+  finally { entering = false; } }
+function leave() { user = null; S = null; snap = null; if (rtChan && sb) { sb.removeChannel(rtChan); rtChan = null; } clearTimeout(syncTimer); syncTimer = null;
+  Object.assign(ui, { panel: null, meet: null, msg: '', imp: null, ob: null, board: 'todos', login: 'entrar', f: { dept: '', prio: '', from: '', to: '' } }); render(); }
+function authTxt(e, m) { const s = String((e && e.message) || e || '');
+  if (/Invalid login credentials/i.test(s)) return 'Correo o contraseña incorrectos.';
+  if (/Email not confirmed/i.test(s)) return 'Falta confirmar el correo. Abre el enlace que te llegó y vuelve a intentar.';
+  if (/no autorizado|Database error saving new user|unexpected_failure/i.test(s)) return 'Ese correo no está autorizado. Pide a Gerencia que lo agregue en Configuración.';
+  if (/already registered|already been registered/i.test(s)) return 'Ese correo ya tiene cuenta. Inicia sesión o usa Olvidé mi contraseña.';
+  if (/rate limit|too many|security purposes/i.test(s)) return 'Se hicieron demasiados intentos. Espera unos minutos y vuelve a probar.';
+  if (/weak|at least|should be/i.test(s) && m !== 'entrar') return 'La contraseña es muy débil. Usa al menos 8 caracteres, con letras y números.';
+  if (/Failed to fetch|NetworkError/i.test(s)) return 'No hay conexión con la base de datos. Revisa internet.';
+  return s || 'Algo salió mal. Vuelve a intentar.'; }
+async function boot() {
+  $('#logoImg').src = LOGO; ui.login = 'cargando'; recovering = /type=recovery/.test(location.hash); render();
+  try { await loadScript(SB_LIB, 'supabase'); } catch (e) { ui.login = 'entrar'; ui.msg = 'No se pudo cargar la conexión. Revisa internet y recarga la página.'; return render(); }
+  sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'PASSWORD_RECOVERY') { recovering = true; user = null; S = null; ui.login = 'nueva'; ui.msg = ''; setTimeout(render, 0); }
+    else if (ev === 'SIGNED_IN' && !user && !recovering) setTimeout(() => enter(session), 0);
+    else if (ev === 'SIGNED_OUT' && user) setTimeout(leave, 0); });
+  const { data } = await sb.auth.getSession();
+  if (recovering) { ui.login = 'nueva'; return render(); }
+  if (data && data.session) return enter(data.session);
+  ui.login = 'entrar'; render(); }
+const rolOpts = a => `<option value="gerente" ${a.rol === 'gerente' ? 'selected' : ''}>Gerente</option>${Object.keys(S.depts).map(k => `<option value="${k}" ${a.rol !== 'gerente' && a.subgerencia === k ? 'selected' : ''}>Subgerente ${k}</option>`).join('')}`;
 
 /* ---------- piezas visuales ---------- */
 function prog(p, size = 'm', style = P().chart) {
@@ -590,11 +709,17 @@ function layer0() { let h = ''; if (!user) h = vLogin(); else if (!P().done) h =
 function go() { const h = location.hash.replace('#', ''); route = NAV.some(n => n && n[0] === h) ? h : 'dashboard'; if (route !== 'calendario') ui.meet = null; ui.panel = null; render(); window.scrollTo(0, 0); }
 
 /* ---------- ENTRADA ---------- */
-function vLogin() { return `<div class="ob"><div class="login-card"><img src="${LOGO}" alt="Logo de CRE"><div><h1>Gestión Comercial</h1><p class="muted">Reuniones y seguimiento de tareas · CRE R.L.</p></div>
-  <form id="loginForm" class="stack" style="gap:.8rem"><label class="f">Usuario<input type="text" id="lgUser" autocomplete="username" required></label><label class="f">Contraseña<input type="password" id="lgPass" autocomplete="current-password" required style="background:var(--surface);border:2px solid var(--line);border-radius:8px;padding:.5rem .65rem;min-height:2.7rem;width:100%"></label><button class="btn pri" type="submit">Iniciar sesión</button></form>
-  ${ui.msg ? `<p class="note" role="alert" style="background:var(--bad-soft)">${esc(ui.msg)}</p>` : ''}
-  <details class="more"><summary>Usuarios de prueba</summary><div class="scroll"><table class="t"><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th></tr></thead><tbody>${S.users.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.nombre)}</td><td>${u.role === 'admin' ? 'Gerente: todo' : 'Subgerente: ' + esc(u.dept)}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="margin-top:.5rem">Contraseña inicial: CRE-usuario-2026! Por ejemplo, para gcs es CRE-gcs-2026!</p></details>
-  <p class="note sim small">Prototipo de demostración. Los usuarios y los datos se guardan solo en este navegador.</p></div></div>`; }
+function vLogin() { const m = ui.login || 'entrar', PW = 'style="background:var(--surface);border:2px solid var(--line);border-radius:8px;padding:.5rem .65rem;min-height:2.7rem;width:100%"';
+  const inp = (id, lbl, type, ac) => `<label class="f">${lbl}<input type="${type}" id="${id}" autocomplete="${ac}" required ${PW}></label>`;
+  const link = (mode, txt) => `<button type="button" class="btn sm quiet" data-act="lgMode" data-id="${mode}">${txt}</button>`;
+  let body;
+  if (m === 'cargando') body = `<p class="muted" role="status">Conectando con la base de datos…</p>`;
+  else if (m === 'nueva') body = `<form id="loginForm" class="stack" style="gap:.8rem"><h2>Crea tu contraseña nueva</h2>${inp('lgPass', 'Contraseña nueva (mínimo 8 caracteres)', 'password', 'new-password')}${inp('lgPass2', 'Repetir la contraseña', 'password', 'new-password')}<button class="btn pri" type="submit">Guardar contraseña</button></form>`;
+  else if (m === 'olvido') body = `<form id="loginForm" class="stack" style="gap:.8rem"><h2>Olvidé mi contraseña</h2><p class="small muted">Te enviamos un enlace a tu correo para crear una contraseña nueva.</p>${inp('lgEmail', 'Correo', 'email', 'email')}<button class="btn pri" type="submit">Enviar enlace</button></form><div class="row">${link('entrar', 'Volver a Iniciar sesión')}</div>`;
+  else if (m === 'crear') body = `<form id="loginForm" class="stack" style="gap:.8rem"><h2>Crear mi cuenta</h2><p class="small muted">Solo funciona con un correo que Gerencia haya autorizado.</p>${inp('lgEmail', 'Correo', 'email', 'email')}${inp('lgPass', 'Contraseña (mínimo 8 caracteres)', 'password', 'new-password')}${inp('lgPass2', 'Repetir la contraseña', 'password', 'new-password')}<button class="btn pri" type="submit">Crear mi cuenta</button></form><div class="row">${link('entrar', 'Ya tengo cuenta')}</div>`;
+  else body = `<form id="loginForm" class="stack" style="gap:.8rem">${inp('lgEmail', 'Correo', 'email', 'username')}${inp('lgPass', 'Contraseña', 'password', 'current-password')}<button class="btn pri" type="submit">Iniciar sesión</button></form><div class="row">${link('crear', 'Crear mi cuenta')}${link('olvido', 'Olvidé mi contraseña')}</div>`;
+  return `<div class="ob"><div class="login-card"><img src="${LOGO}" alt="Logo de CRE"><div><h1>Gestión Comercial</h1><p class="muted">Reuniones y seguimiento de tareas · CRE R.L.</p></div>${body}
+  ${ui.msg ? `<p class="note" role="alert" style="background:var(--bad-soft)">${esc(ui.msg)}</p>` : ''}${ui.ok ? `<p class="note" role="status">${esc(ui.ok)}</p>` : ''}</div></div>`; }
 function vOnboarding() { const o = ui.ob || (ui.ob = { step: 0 }), p = P();
   const steps = [`<h1>Hola, ${esc(user.nombre.split(' ')[0])}</h1><p>Tres preguntas cortas para dejar la aplicación a tu gusto. Todo se puede cambiar después en Configuración.</p><h2>¿Cómo prefieres ver el avance?</h2><p class="muted">Así se muestra una tarea que va en 65%.</p>${optBtns('chart', CHART_OPTS(), p.chart)}`,
     `<h1>¿Por dónde quieres los recordatorios?</h1><p>Puedes elegir varios. Se avisa ${p.dias} días antes de que venza una tarea. Si eliges Correo, escribe tu dirección.</p>${canalBtns()}`,
@@ -730,8 +855,8 @@ function registrar(t, { f, txt, p, estado, m, sin, ev, evName }) {
   if (cat(estado) === 'hecho') { if (!t.closed) { t.closed = f; extra += ` Cierre real: ${fmt(f)}.`; } } else t.closed = null;
   save(); return 'Avance guardado.' + extra;
 }
-async function readAdv(pfx) { const a = { f: $('#' + pfx + 'fecha').value || today(), txt: $('#' + pfx + 'txt').value.trim(), p: +$('#' + pfx + 'pct').value, estado: $('#' + pfx + 'estado').value };
-  const file = $('#' + pfx + 'ev') && $('#' + pfx + 'ev').files[0]; if (file) { if (file.size > 1048576) { toast('La evidencia pesa más de 1 MB. Elige un archivo más liviano.'); return null; } a.ev = uid('ev'); a.evName = file.name; await EV.put(a.ev, file); if (!a.txt) a.txt = 'Se adjuntó evidencia: ' + file.name; }
+async function readAdv(pfx, t) { const a = { f: $('#' + pfx + 'fecha').value || today(), txt: $('#' + pfx + 'txt').value.trim(), p: +$('#' + pfx + 'pct').value, estado: $('#' + pfx + 'estado').value };
+  const file = $('#' + pfx + 'ev') && $('#' + pfx + 'ev').files[0]; if (file) { if (file.size > 1048576) { toast('La evidencia pesa más de 1 MB. Elige un archivo más liviano.'); return null; } toast('Subiendo la evidencia…'); try { await flush(); const path = `${t.id}/${newId()}-${file.name.replace(/[^\w.\-]+/g, '_').slice(-80)}`; const { error } = await sb.storage.from('evidencias').upload(path, file, { contentType: file.type || 'application/octet-stream' }); if (error) throw error; a.ev = path; } catch (e) { toast('No se pudo subir la evidencia: ' + errTxt(e)); return null; } a.evName = file.name; if (!a.txt) a.txt = 'Se adjuntó evidencia: ' + file.name; }
   if (!a.txt) { toast('Escribe qué se avanzó, o pulsa Sin avance.'); return null; } return a; }
 
 /* ---------- REPORTES ---------- */
@@ -768,7 +893,7 @@ function vCom() { const ger = admin(), me = user.dept, ks = Object.keys(S.depts)
       : mine ? `<p class="note" style="margin-top:.8rem"><b>Tu respuesta: ${TIPO[mine.tipo][0].toLowerCase()}.</b> ${esc(mine.texto)}</p>`
       : ui.reply && ui.reply.id === a.id ? `<div class="stack" style="gap:.6rem;margin-top:.8rem"><label class="f">${ui.reply.tipo === 'licencia' ? 'Motivo de la licencia' : 'Tu mensaje'}<textarea id="rTxt" placeholder="${ui.reply.tipo === 'licencia' ? 'Ejemplo: el subgerente estará de viaje; asiste su interino' : ''}"></textarea></label><div class="row"><button class="btn pri" data-act="rSend">Enviar</button><button class="btn quiet" data-act="rCancel">Cancelar</button></div></div>`
       : `<div class="row" style="margin-top:.9rem"><button class="btn pri" data-act="rConf" data-id="${a.id}">Confirmar</button><button class="btn" data-act="rOpen" data-id="${a.id}" data-tipo="licencia">Pedir licencia</button><button class="btn" data-act="rOpen" data-id="${a.id}" data-tipo="mensaje">Enviar mensaje</button></div>`}</section>`; }).join('') || `<p class="card">${ger ? 'Todavía no enviaste anuncios.' : 'No hay anuncios para tu subgerencia.'}</p>`}
-  <section class="card"><h2>Chatbot de CRE <span class="pill neutral">Próximamente</span></h2><p style="max-width:65ch">Cuando se conecte el chatbot de CRE, los anuncios y los recordatorios también saldrán por ahí y las respuestas volverán a esta pantalla.</p><p class="note sim" style="margin-top:.7rem">En este prototipo los anuncios y las respuestas se guardan solo en este navegador. No se envía nada fuera.</p></section></div>`;
+  <section class="card"><h2>Chatbot de CRE <span class="pill neutral">Próximamente</span></h2><p style="max-width:65ch">Cuando se conecte el chatbot de CRE, los anuncios y los recordatorios también saldrán por ahí y las respuestas volverán a esta pantalla.</p></section></div>`;
 }
 
 /* ---------- RECORDATORIOS ---------- */
@@ -794,7 +919,7 @@ function vExcel() { const I = ui.imp; let imp = '';
   ${canImport() ? '<p style="margin-top:.8rem"><label class="btn pri" for="file">Elegir archivo .xlsx</label><input type="file" id="file" accept=".xlsx" data-ch="file" style="position:absolute;opacity:0;width:1px;height:1px"></p>' : '<p class="note" style="margin-top:.8rem">Gerencia desactivó la importación para las subgerencias.</p>'}${ui.msg ? `<p class="note" style="margin-top:.7rem" role="status">${esc(ui.msg)}</p>` : ''}${imp}</section>
   <section class="card"><h2>Exportar a Excel</h2><p style="max-width:65ch">Si importaste un archivo, se descarga ese mismo archivo con sus hojas, colores, listas y fórmulas, y solo cambian las celdas que se tocaron en la app. Si no, se descarga un listado de tus tareas. En ambos casos se agrega la hoja Historial (app) con todos los avances.</p>
   <label class="c" style="margin-top:.6rem"><input type="checkbox" id="ckDash" data-ch="dash" ${ui.dash !== false ? 'checked' : ''}>Incluir una pestaña Dashboard con gráfico de barras, porcentaje de avance y gráfico circular</label><div class="row" style="margin-top:.6rem"><button class="btn pri" data-act="expOrig">Descargar Excel</button><a class="btn" href="#reportes">Ir a Reportes</a></div>
-  <p class="muted small" style="margin-top:.7rem">Archivo base: ${S.tplSource === 'import' ? 'el último Excel importado en este navegador' : 'ninguno todavía; se descarga un listado simple'}.</p></section></div>`;
+  <p class="muted small" style="margin-top:.7rem">Archivo base: ${S.tplSource === 'import' ? 'el último Excel importado en este equipo' : 'ninguno todavía; se descarga un listado simple'}.</p></section></div>`;
 }
 
 /* ---------- pestaña Dashboard del Excel exportado ---------- */
@@ -856,8 +981,9 @@ async function onFile(file) { if (!file) return; ui.msg = 'Leyendo ' + file.name
     const analysis = analyzeWorkbook(wb); if (!analysis.some(a => a.recognized)) { ui.msg = 'No se encontró ninguna hoja con una columna de tareas. Revisa que la fila de títulos tenga una columna llamada Tarea o Título de la tarea.'; render(); return; }
     ui.imp = { name: file.name, buf, wb, analysis }; ui.msg = ''; render();
   } catch (e) { ui.msg = 'No se pudo leer el archivo. Debe ser un Excel .xlsx. ' + (e.message || ''); render(); } }
+function fixIds(inc) { const map = {}; inc.boards.forEach(b => { if (!isUUID(b.id)) { map[b.id] = newId(); b.id = map[b.id]; } }); inc.tasks.forEach(t => { if (map[t.board]) t.board = map[t.board]; if (!isUUID(t.id)) t.id = newId(); }); return inc; }
 function importar() { const I = ui.imp, area = admin() ? $('#impArea').value : user.dept, replace = $('#impM2').checked;
-  const inc = buildFromWorkbook(I.wb, I.analysis, area); inc.tasks.forEach(t => Object.assign(t, { dept: area, meeting: '', closed: null, transversal: false, origin: admin() ? 'ger' : 'sub' })); let msg;
+  const inc = fixIds(buildFromWorkbook(I.wb, I.analysis, area)); inc.tasks.forEach(t => Object.assign(t, { dept: area, meeting: '', closed: null, transversal: false, origin: admin() ? 'ger' : 'sub' })); let msg;
   if (replace) { const out = new Set(S.boards.filter(b => b.sheet && b.area === area).map(b => b.id)); S.boards = S.boards.filter(b => !out.has(b.id)).concat(inc.boards); S.tasks = S.tasks.filter(t => !out.has(t.board)).concat(inc.tasks); msg = `Se importaron ${inc.tasks.length} tareas en ${inc.boards.length} tableros.`; }
   else { const r = mergeImport(S, inc, today(), t => !admin() && t.origin === 'ger'); msg = `Importación lista: ${r.nuevos} tareas nuevas y ${r.cambios} con cambios que quedaron en el historial.`; }
   S.tplSource = 'import'; tplBuf = I.buf; try { localStorage.setItem(LS_TPL, bufToB64(I.buf)); } catch (e) { }
@@ -882,16 +1008,17 @@ function vConfig() { const p = P(), pw = 'style="background:var(--surface);borde
   <section class="card"><h2>Cambiar mi contraseña</h2><div class="fgrid"><label class="f">Contraseña actual<input type="password" id="pwOld" autocomplete="current-password" ${pw}></label><label class="f">Nueva (mínimo 8 caracteres)<input type="password" id="pwNew" autocomplete="new-password" ${pw}></label><label class="f">Repetir la nueva<input type="password" id="pwNew2" autocomplete="new-password" ${pw}></label></div><p style="margin-top:.7rem"><button class="btn" data-act="pwSave">Guardar contraseña</button></p></section>
   ${admin() ? `<section class="card"><h2>Maestro de subgerencias</h2><div class="scroll"><table class="t"><thead><tr><th>Sigla</th><th>Nombre</th></tr></thead><tbody>${Object.entries(S.depts).map(([k, n]) => `<tr><td><b>${k}</b></td><td><input type="text" id="dn_${k}" data-ch="dname" data-id="${k}" value="${esc(n)}" aria-label="Nombre de ${k}"></td></tr>`).join('')}</tbody></table></div></section>
   <section class="card"><h2>Roles y permisos</h2><dl class="kv" style="margin-bottom:.8rem"><dt>Gerente</dt><dd>Ve todo y tiene control total: reuniones, tareas de cualquier subgerencia, anuncios, usuarios y configuración.</dd><dt>Subgerente</dt><dd>Ve las tareas de su subgerencia y las transversales. Las tareas asignadas por Gerencia quedan protegidas: no puede cambiar su descripción, fechas, prioridad ni responsable.</dd></dl><h3 style="margin-bottom:.3rem">Lo que puede hacer un subgerente</h3>${chk('pm_crear', S.perms.crear, 'perm', 'data-k="crear"', 'Crear tareas propias en su subgerencia')}${chk('pm_editar', S.perms.editar, 'perm', 'data-k="editar"', 'Modificar las tareas que creó su subgerencia')}${chk('pm_imp', S.perms.importar, 'perm', 'data-k="importar"', 'Importar su propio Excel')}${chk('pm_av', S.perms.avanceGer, 'perm', 'data-k="avanceGer"', 'Registrar avances en las tareas asignadas por Gerencia')}</section>
-  <section class="card"><h2>Usuarios</h2><div class="scroll"><table class="t"><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Contraseña</th></tr></thead><tbody>${S.users.map((u, i) => `<tr><td><b>${esc(u.username)}</b></td><td><input type="text" id="un${i}" data-ch="uname" data-id="${u.id}" value="${esc(u.nombre)}" aria-label="Nombre"></td><td><select id="ur${i}" data-ch="urole" data-id="${u.id}" aria-label="Rol"><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Gerente</option>${Object.keys(S.depts).map(k => `<option value="${k}" ${u.role !== 'admin' && u.dept === k ? 'selected' : ''}>Subgerente ${k}</option>`).join('')}</select></td><td><button class="btn sm quiet" data-act="pwReset" data-id="${u.id}">Restablecer</button></td></tr>`).join('')}</tbody></table></div><p class="small muted" style="margin-top:.5rem">Restablecer devuelve la contraseña inicial de ese usuario.</p></section>
+  <section class="card"><h2>Correos autorizados</h2><p class="muted small" style="margin-bottom:.5rem">Solo estos correos pueden crear cuenta. El rol se aplica solo al entrar. Quitar un correo le quita el acceso.</p><div class="scroll"><table class="t"><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Cuenta</th><th></th></tr></thead><tbody>${S.autorizados.map((a, i) => { const acc = S.users.some(u => u.email.toLowerCase() === a.email.toLowerCase()), yo = a.email.toLowerCase() === user.email.toLowerCase(); return `<tr><td><b>${esc(a.email)}</b></td><td><input type="text" id="an${i}" data-ch="aname" data-id="${esc(a.email)}" value="${esc(a.nombre)}" aria-label="Nombre"></td><td><select id="ar${i}" data-ch="arol" data-id="${esc(a.email)}" aria-label="Rol" ${yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${rolOpts(a)}</select></td><td>${acc ? '<span class="pill hecho">Creada</span>' : '<span class="pill neutral">Sin crear</span>'}</td><td class="row" style="gap:.3rem">${acc ? `<button class="btn sm quiet" data-act="pwReset" data-id="${esc(a.email)}">Enviar enlace de contraseña</button>` : ''}${yo ? '' : `<button class="btn sm quiet" data-act="aDel" data-id="${esc(a.email)}">${ui.confirmDel === a.email ? 'Sí, quitar' : 'Quitar'}</button>`}</td></tr>`; }).join('')}</tbody></table></div>
+  <h3 style="margin:.9rem 0 .3rem">Autorizar un correo</h3><div class="fgrid"><label class="f">Correo<input type="email" id="naEmail" style="background:var(--surface);border:2px solid var(--line);border-radius:8px;padding:.5rem .65rem;min-height:2.7rem;width:100%"></label><label class="f">Nombre<input type="text" id="naNombre"></label><label class="f">Rol<select id="naRol">${rolOpts({ rol: 'subgerente', subgerencia: Object.keys(S.depts)[0] })}</select></label></div><p style="margin-top:.7rem"><button class="btn" data-act="aAdd">Autorizar correo</button></p></section>
   <section class="card"><h2>Tableros</h2><p class="muted small" style="margin-bottom:.5rem">Cada tablero es una hoja del Excel o un grupo de tareas. La subgerencia se aplica a las tareas nuevas del tablero.</p><div class="scroll"><table class="t"><thead><tr><th>Nombre</th><th>Subgerencia</th><th>Visible</th></tr></thead><tbody>${S.boards.map((b, i) => `<tr><td><input type="text" id="bn${i}" data-ch="bname" data-id="${b.id}" value="${esc(b.name)}" aria-label="Nombre del tablero"></td><td><select id="ba${i}" data-ch="barea" data-id="${b.id}" aria-label="Subgerencia"><option value="">Varias</option>${Object.keys(S.depts).map(k => `<option ${k === b.area ? 'selected' : ''}>${k}</option>`).join('')}</select></td><td><input type="checkbox" id="bv${i}" data-ch="bvis" data-id="${b.id}" ${b.hidden ? '' : 'checked'} aria-label="Visible"></td></tr>`).join('')}</tbody></table></div></section>
-  <section class="card"><h2>Borrar todos los datos</h2><p style="max-width:65ch">Deja la aplicación vacía, como recién instalada: se borran tareas, tableros, reuniones, anuncios y el Excel importado de este navegador, y las contraseñas vuelven a la inicial.</p><p style="margin-top:.7rem"><button class="btn" data-act="reset">${ui.confirmReset ? 'Sí, borrar todo ahora' : 'Borrar todos los datos'}</button></p></section>` : ''}</div>`;
+  <section class="card"><h2>Borrar todos los datos</h2><p style="max-width:65ch">Deja la aplicación vacía para todos: se borran tareas, tableros, reuniones y anuncios. Los correos autorizados, las cuentas y las preferencias se mantienen.</p><p style="margin-top:.7rem"><button class="btn" data-act="reset">${ui.confirmReset ? 'Sí, borrar todo ahora' : 'Borrar todos los datos'}</button></p></section>` : ''}</div>`;
 }
 
 /* ---------- GUÍA ---------- */
 function vGuia() {
   const sec = [
     ['g1', 'Qué es esta aplicación', `<p>Un organizador de reuniones y tareas para la Gerencia de Gestión Comercial y sus subgerencias. Guarda cada avance con su fecha, avisa antes de los vencimientos y se entiende con Excel en los dos sentidos.</p>`],
-    ['g2', 'Entrar', `<ol><li>Escribe tu <b>Usuario</b> y tu <b>Contraseña</b> y pulsa <b>Iniciar sesión</b>.</li><li>Los gerentes ven todo y tienen control total. Cada subgerente ve las tareas de su subgerencia y las transversales, puede crear las suyas y registrar avances. Las tareas asignadas por Gerencia no las puede modificar.</li><li>Para cambiar de usuario pulsa <b>Salir</b>, debajo del menú.</li><li>La contraseña se cambia en <b>Configuración</b>, bloque <b>Cambiar mi contraseña</b>.</li></ol>`],
+    ['g2', 'Entrar', `<ol><li>La primera vez pulsa <b>Crear mi cuenta</b>, escribe tu correo y elige una contraseña. Solo funciona con un correo que Gerencia autorizó en <b>Configuración</b>, bloque <b>Correos autorizados</b>.</li><li>Las siguientes veces escribe tu <b>Correo</b> y tu <b>Contraseña</b> y pulsa <b>Iniciar sesión</b>. Si la olvidaste, pulsa <b>Olvidé mi contraseña</b> y te llega un enlace.</li><li>Los gerentes ven todo y tienen control total. Cada subgerente ve las tareas de su subgerencia y las transversales, puede crear las suyas y registrar avances. Las tareas asignadas por Gerencia no las puede modificar.</li><li>Para cambiar de usuario pulsa <b>Salir</b>, debajo del menú.</li><li>La contraseña se cambia en <b>Configuración</b>, bloque <b>Cambiar mi contraseña</b>.</li></ol>`],
     ['g3', 'Dashboard', `<p>Muestra los indicadores principales, las tareas por subgerencia, la distribución general, la evolución mensual y lo pendiente de la última reunión. En <b>Configuración</b>, bloque <b>Bloques del Dashboard</b>, eliges qué aparece.</p>`],
     ['g4', 'Calendario y reuniones', `<ol><li>En <b>Calendario</b> elige la vista: Mes, Semana, Día o Agenda.</li><li>Gerencia crea reuniones con <b>Nueva reunión</b>: título, fecha, modalidad, enlace, subgerencias convocadas y agenda.</li><li>Haz clic en una reunión para abrirla. Con <b>Derivar tarea</b> se crea una tarea ligada a esa reunión.</li><li>Con <b>Empezar revisión</b> la app recorre las tareas abiertas una por una: <b>Guardar y siguiente</b>, <b>Sin avance</b> o <b>Saltar</b>.</li><li>Al terminar aparece el acta. Con <b>Copiar acta</b> se pega en un correo o en WhatsApp.</li></ol>`],
     ['g5', 'Tareas', `<p>La lista muestra solo lo último de cada tarea. El semáforo dice cuántos días faltan o cuántos lleva de retraso.</p><div class="demo">${prog(65, 'm', 'circulo')}${prog(65, 'm', 'barra')}${prog(65, 'm', 'linea')}<span class="pill ok">6 días</span><span class="pill amber">2 días</span><span class="pill amber">Vence hoy</span><span class="pill venc">3 días de retraso</span><span class="pill ok">Cerrada</span></div><ol><li>Con <b>Ver como pizarra</b> las tareas se ordenan en columnas: Pendiente, En proceso, En revisión, Realizada y Vencida.</li><li>Haz clic en una tarea. Se abre un panel con sus datos.</li><li>En <b>Registrar avance</b> escribe qué se hizo, mueve el porcentaje, adjunta una evidencia si quieres y pulsa <b>Guardar avance</b>.</li><li>Al marcarla como realizada se guarda la fecha de cierre real y si fue a tiempo.</li><li>En <b>Más datos del Excel</b> están las columnas propias de cada hoja.</li></ol>`],
@@ -899,7 +1026,7 @@ function vGuia() {
     ['g7', 'Comunicación interna', `<p>Gerencia envía anuncios a las subgerencias que elija. Cada una responde con una de tres opciones:</p><div class="demo"><span class="pill hecho">Confirmó</span><span class="pill pausa">Pidió licencia</span><span class="pill curso">Envió mensaje</span></div>`],
     ['g8', 'Recordatorios', `<p>Dos días antes del vencimiento de una tarea abierta se genera un aviso. Los días y los canales se cambian en <b>Configuración</b>, bloque <b>Canales de comunicación</b>. Hoy están disponibles <b>Interno</b> y <b>Correo</b>; si eliges Correo, escribe tu dirección en el campo <b>Tu correo para los avisos</b>. WhatsApp y el chatbot de CRE estarán disponibles próximamente.</p>`],
     ['g9', 'Importar y exportar Excel', `<ol><li>La aplicación empieza vacía. Cada subgerencia trae su propio archivo: en <b>Excel</b> pulsa <b>Elegir archivo .xlsx</b>.</li><li>La app muestra cómo leyó cada columna. Si algo quedó mal, cámbialo en la lista <b>Se usa como</b>.</li><li>Elige <b>Actualizar</b> para que los cambios del Excel entren al historial, o <b>Reemplazar</b>.</li><li>Cada hoja del archivo se vuelve un tablero de tu subgerencia. Las demás subgerencias no lo ven.</li><li>Para sacar los datos pulsa <b>Descargar Excel</b>. El archivo conserva hojas, colores, listas y fórmulas, y puede incluir la pestaña Dashboard.</li></ol>`],
-    ['g10', 'Qué es real y qué está simulado', `<ul><li><b>Funciona de verdad:</b> tareas, historial, evidencias, calendario, reuniones, actas, reportes, importar y exportar Excel, personalización.</li><li><b>Pendiente de conexión:</b> el envío de avisos por correo. <b>Próximamente:</b> WhatsApp y el chatbot de CRE.</li><li><b>Usuarios y datos:</b> se guardan solo en el navegador de quien usa el prototipo. Las contraseñas no dan seguridad real hasta que haya un servidor.</li></ul>`]];
+    ['g10', 'Qué es real y qué está simulado', `<ul><li><b>Funciona de verdad:</b> tareas, historial, evidencias, calendario, reuniones, actas, reportes, importar y exportar Excel, personalización.</li><li><b>Pendiente de conexión:</b> el envío de avisos por correo. <b>Próximamente:</b> WhatsApp y el chatbot de CRE.</li><li><b>Usuarios y datos:</b> se guardan en una base de datos compartida. Cada persona entra con su correo y contraseña, y solo ve lo que su rol permite. Los cambios de otros aparecen solos en unos segundos.</li></ul>`]];
   const glos = [['Tarea', 'Un trabajo asignado a una subgerencia, con responsable, vencimiento y avance. Antes se llamaba compromiso.'], ['Subgerencia', 'Cada una de las seis áreas de la Gerencia: GCS, GCA, GCN, GCR, GCC y GCT.'], ['Tablero', 'Un grupo de tareas. Al importar un Excel, cada hoja se vuelve un tablero.'], ['Gerente', 'Usuario de la Gerencia de Gestión Comercial. Ve todo y tiene control total.'], ['Subgerente', 'Usuario de una subgerencia. Crea y actualiza sus tareas; no modifica las asignadas por Gerencia.'], ['Tarea transversal', 'Tarea que ven todas las subgerencias, aunque solo la suya puede cambiarla.'], ['Derivar tarea', 'Crear una tarea a partir de un acuerdo tomado en una reunión.'], ['Avance', 'Lo que se hizo desde la última vez, con su fecha y su porcentaje.'], ['Evidencia', 'Archivo adjunto a un avance: una carta, un informe, una foto.'], ['Cierre real', 'La fecha en que la tarea quedó realizada. Se compara con el vencimiento para saber si fue a tiempo.'], ['Vencida crítica', 'Tarea vencida de prioridad alta.'], ['Acta', 'El resumen de lo registrado en una reunión.'], ['Licencia', 'Respuesta de una subgerencia para avisar que no podrá asistir o cumplir, con su motivo. Por ejemplo, que asistirá un interino.']];
   return head('Guía de uso', 'Lectura de cinco minutos. Cada parte dice dónde hacer clic.') +
   `<div class="stack guide"><section class="card"><h2>Índice</h2><div class="idx">${sec.map((s, i) => `<button class="link" data-act="jump" data-id="${s[0]}">${i + 1}. ${s[1]}</button>`).join('')}<button class="link" data-act="jump" data-id="glos">Glosario</button></div></section>
@@ -920,7 +1047,8 @@ const A = {
   newMeet() { ui.panel = { type: 'meet', id: null }; renderLayer(); },
   close() { ui.panel = null; render(); },
   closeOvl(el, e) { if (e.target === el) A.close(); },
-  logout() { user = null; del(LS_USER); ui.panel = null; ui.meet = null; ui.msg = ''; ui.f = { dept: '', prio: '', from: '', to: '' }; ui.board = 'todos'; render(); },
+  async logout() { try { await flush(); } catch (e) { } try { await sb.auth.signOut(); } catch (e) { } leave(); },
+  lgMode(el) { ui.login = el.dataset.id; ui.msg = ''; ui.ok = ''; render(); const f = $('#lgEmail') || $('#lgPass'); if (f) f.focus(); },
   board(el) { ui.board = el.dataset.id; ui.filtro = 'todas'; location.hash = 'tareas'; },
   subg(el) { if (admin()) ui.f.dept = el.dataset.id; ui.board = 'todos'; ui.filtro = 'todas'; location.hash = 'tareas'; },
   dueDay(el) { ui.f.from = ui.f.to = el.dataset.id; ui.board = 'todos'; ui.filtro = 'abiertas'; location.hash = 'tareas'; },
@@ -930,9 +1058,9 @@ const A = {
   editar() { ui.edit = !ui.edit; renderLayer(); },
   nueva() { newTask(); },
   derivar(el) { newTask(el.dataset.id); },
-  async guardarAv() { const t = S.tasks.find(x => x.id === ui.panel.id), a = await readAdv('a'); if (!a) return; const m = registrar(t, a); render(); toast(m); },
+  async guardarAv() { const t = S.tasks.find(x => x.id === ui.panel.id), a = await readAdv('a', t); if (!a) return; const m = registrar(t, a); render(); toast(m); },
   sinAv() { const t = S.tasks.find(x => x.id === ui.panel.id); const m = registrar(t, { f: $('#afecha').value || today(), sin: true }); render(); toast(m); },
-  async evGet(el) { const b = await EV.get(el.dataset.id); if (!b) return toast('La evidencia no está en este navegador. Se guardó en el equipo donde se adjuntó.'); toast(await saveFile(el.dataset.name, b)); },
+  async evGet(el) { const { data: b, error } = await sb.storage.from('evidencias').download(el.dataset.id); if (error || !b) return toast('No se pudo descargar la evidencia: ' + errTxt(error)); toast(await saveFile(el.dataset.name, b)); },
   calMove(el) { const n = +el.dataset.id, c = ui.cursor; if (ui.calMode === 'Mes' || ui.calMode === 'Agenda') ui.cursor = toISO(new Date(Date.UTC(+c.slice(0, 4), +c.slice(5, 7) - 1 + n, 1))); else ui.cursor = addDays(c, n * (ui.calMode === 'Semana' ? 7 : 1)); render(); },
   calToday() { ui.cursor = today(); render(); },
   meetSave() { const titulo = $('#mpTit').value.trim(), hora = $('#mpHora').value.trim(); if (!titulo) return toast('Falta el título de la reunión.'); if (!/^\d{1,2}:\d{2}$/.test(hora)) return toast('Escribe la hora como 09:00.');
@@ -942,7 +1070,7 @@ const A = {
   meetStart(el) { const m = meeting(el.dataset.id), b = $('#mpBoard').value, ds = admin() ? m.conv : [user.dept], queue = S.tasks.filter(t => t.board === b && isOpen(t) && canAdvance(t) && (!ds.length || ds.includes(t.dept))).map(t => t.id); if (!queue.length) return toast('Ese tablero no tiene tareas abiertas.');
     if (admin() && m.estado === 'Programada') { m.estado = 'En curso'; save(); } ui.meet = { id: m.id, titulo: m.titulo, fecha: m.fecha, queue, i: 0 }; ui.panel = null; ui.actaId = null; if (route !== 'calendario') { route = 'calendario'; history.replaceState(null, '', '#calendario'); } render(); window.scrollTo(0, 0); },
   meetNext() { const M = ui.meet; if (M.i >= M.queue.length - 1) return A.meetEnd(); M.i++; render(); window.scrollTo(0, 0); },
-  async meetSave2() { const M = ui.meet, t = S.tasks.find(x => x.id === M.queue[M.i]), a = await readAdv('m'); if (!a) return; registrar(t, { ...a, f: M.fecha, m: M.id }); A.meetNext(); },
+  async meetSave2() { const M = ui.meet, t = S.tasks.find(x => x.id === M.queue[M.i]), a = await readAdv('m', t); if (!a) return; registrar(t, { ...a, f: M.fecha, m: M.id }); A.meetNext(); },
   meetNone() { const M = ui.meet, t = S.tasks.find(x => x.id === M.queue[M.i]); registrar(t, { f: M.fecha, m: M.id, sin: true }); A.meetNext(); },
   meetSkip() { A.meetNext(); },
   meetEnd() { const m = meeting(ui.meet.id); if (admin() && m && m.estado === 'En curso') { m.estado = 'Finalizada'; save(); } ui.meet.acta = true; render(); window.scrollTo(0, 0); },
@@ -952,7 +1080,7 @@ const A = {
   repMode(el) { ui.repDone = el.dataset.id === '1'; render(); },
   repXlsx() { exportar(false); }, repPdf() { pdfReport(); },
   anSend() { const titulo = $('#anTit').value.trim(), texto = $('#anTxt').value.trim(), para = Object.keys(S.depts).filter((k, i) => $('#anA' + i).checked); if (!titulo || !texto) return toast('Falta el título o el mensaje.'); if (!para.length) return toast('Elige al menos una subgerencia.');
-    S.anuncios.push({ id: uid('a'), de: 'GC', fecha: today(), titulo, texto, para, confirmar: $('#anConf').checked, resp: [] }); save(); render(); toast('Anuncio guardado. En el prototipo no se envía fuera de la app.'); },
+    S.anuncios.push({ id: uid('a'), de: 'GC', fecha: today(), titulo, texto, para, confirmar: $('#anConf').checked, resp: [] }); save(); render(); toast('Anuncio publicado. Las subgerencias convocadas lo ven al entrar.'); },
   rConf(el) { const a = S.anuncios.find(x => x.id === el.dataset.id); a.resp.push({ area: user.dept, tipo: 'confirmacion', texto: '', fecha: today() }); save(); render(); toast('Confirmación registrada.'); },
   rOpen(el) { ui.reply = { id: el.dataset.id, tipo: el.dataset.tipo }; render(); const x = $('#rTxt'); if (x) x.focus(); },
   rCancel() { ui.reply = null; render(); },
@@ -964,9 +1092,15 @@ const A = {
   opt(el) { P()[el.dataset.g] = el.dataset.v; save(); render(); },
   canal(el) { const c = P().canales, k = el.dataset.v; if (PRONTO[k]) return toast(`${k === 'whatsapp' ? 'WhatsApp' : 'El chatbot de CRE'} estará disponible próximamente.`); if (c[k] && Object.keys(c).filter(x => c[x] && !PRONTO[x]).length === 1) return toast('Debe quedar al menos un canal elegido.'); c[k] = !c[k]; save(); render(); if (k === 'correo' && c[k]) { const x = $('#pCorreo'); if (x) x.focus(); } },
   redo() { P().done = false; ui.ob = { step: 0 }; save(); render(); },
-  pwSave() { const o = $('#pwOld').value, n = $('#pwNew').value, n2 = $('#pwNew2').value; if (o !== user.pass) return toast('La contraseña actual no coincide.'); if (n.length < 8) return toast('La nueva contraseña debe tener al menos 8 caracteres.'); if (n !== n2) return toast('Las dos contraseñas nuevas no son iguales.'); user.pass = n; save(); render(); toast('Contraseña cambiada.'); },
-  pwReset(el) { const u = S.users.find(x => x.id === el.dataset.id); u.pass = defPass(u); save(); toast(`Contraseña inicial restablecida para ${u.username}.`); },
-  reset() { if (!ui.confirmReset) { ui.confirmReset = true; return render(); } ui.confirmReset = false; S = seedState(); user = S.users.find(u => u.id === user.id); tplBuf = null; del(LS_TPL); save(); render(); toast('La aplicación quedó vacía.'); },
+  async pwSave() { const o = $('#pwOld').value, n = $('#pwNew').value, n2 = $('#pwNew2').value; if (n.length < 8) return toast('La nueva contraseña debe tener al menos 8 caracteres.'); if (n !== n2) return toast('Las dos contraseñas nuevas no son iguales.');
+    const r1 = await sb.auth.signInWithPassword({ email: user.email, password: o }); if (r1.error) return toast('La contraseña actual no coincide.'); const { error } = await sb.auth.updateUser({ password: n }); if (error) return toast(authTxt(error, 'nueva')); ['#pwOld', '#pwNew', '#pwNew2'].forEach(x => { $(x).value = ''; }); toast('Contraseña cambiada.'); },
+  async pwReset(el) { const { error } = await sb.auth.resetPasswordForEmail(el.dataset.id, { redirectTo: location.origin + location.pathname }); toast(error ? authTxt(error, 'olvido') : `Se envió a ${el.dataset.id} un enlace para crear una contraseña nueva.`); },
+  reset() { if (!ui.confirmReset) { ui.confirmReset = true; return render(); } ui.confirmReset = false; S.boards = []; S.tasks = []; S.meetings = []; S.anuncios = []; S.tplSource = 'none'; tplBuf = null; del(LS_TPL); save(); render(); toast('Se borraron tareas, tableros, reuniones y anuncios.'); },
+  async aAdd() { const email = $('#naEmail').value.trim().toLowerCase(), nombre = $('#naNombre').value.trim(), v = $('#naRol').value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Escribe un correo válido.'); if (!nombre) return toast('Escribe el nombre.'); if (S.autorizados.some(a => a.email.toLowerCase() === email)) return toast('Ese correo ya está autorizado.');
+    S.autorizados.push({ email, nombre, rol: v === 'gerente' ? 'gerente' : 'subgerente', subgerencia: v === 'gerente' ? '' : v }); save(); await flush(); render(); toast(`Listo. ${email} ya puede pulsar Crear mi cuenta.`); },
+  async aDel(el) { const e = el.dataset.id; if (ui.confirmDel !== e) { ui.confirmDel = e; return render(); } ui.confirmDel = null; const a = S.autorizados.find(x => x.email === e);
+    if (a.rol === 'gerente' && S.autorizados.filter(x => x.rol === 'gerente').length === 1) return toast('Debe quedar al menos un gerente.'); S.autorizados = S.autorizados.filter(x => x !== a); save(); await flush(); await reloadAll(); render(); toast(`Se quitó el acceso de ${e}.`); },
   obNext() { if (ui.ob.step >= 2) { P().done = true; ui.ob = null; save(); return render(); } ui.ob.step++; renderLayer(); },
   obBack() { ui.ob.step--; renderLayer(); },
   obSkip() { P().done = true; ui.ob = null; save(); render(); },
@@ -985,9 +1119,10 @@ const CH = {
   navt(el) { P().nav[el.dataset.k] = el.checked; save(); renderNav(); },
   correo(el) { const v = el.value.trim(); if (v && !correoOK(v)) { toast('Ese correo no parece válido. Revisa que tenga @ y un punto, por ejemplo nombre@empresa.com.'); return; } P().correo = v; save(); render(); if (v) toast('Correo guardado para los avisos.'); },
   perm(el) { S.perms[el.dataset.k] = el.checked; save(); },
-  urole(el) { const u = S.users.find(x => x.id === el.dataset.id), v = el.value; if (v !== 'admin' && u.role === 'admin' && S.users.filter(x => x.role === 'admin').length === 1) { toast('Debe quedar al menos un gerente.'); return render(); } if (v === 'admin') u.role = 'admin'; else { u.role = 'dept'; u.dept = v; } save(); render(); },
+  async arol(el) { const a = S.autorizados.find(x => x.email === el.dataset.id), v = el.value; if (v !== 'gerente' && a.rol === 'gerente' && S.autorizados.filter(x => x.rol === 'gerente').length === 1) { toast('Debe quedar al menos un gerente.'); return render(); }
+    if (v === 'gerente') { a.rol = 'gerente'; a.subgerencia = ''; } else { a.rol = 'subgerente'; a.subgerencia = v; } save(); await flush(); await reloadAll(); render(); },
   dname(el) { if (el.value.trim()) { S.depts[el.dataset.id] = el.value.trim(); save(); } },
-  uname(el) { const u = S.users.find(x => x.id === el.dataset.id); if (el.value.trim()) { u.nombre = el.value.trim(); save(); renderNav(); } },
+  async aname(el) { const a = S.autorizados.find(x => x.email === el.dataset.id); if (!el.value.trim()) return render(); a.nombre = el.value.trim(); save(); await flush(); await reloadAll(); renderNav(); },
   bname(el) { const b = board(el.dataset.id); if (el.value.trim()) { b.name = el.value.trim(); save(); } },
   barea(el) { board(el.dataset.id).area = el.value; save(); },
   bvis(el) { board(el.dataset.id).hidden = !el.checked; save(); },
@@ -1002,11 +1137,23 @@ document.addEventListener('click', e => { const el = e.target.closest('[data-act
 document.addEventListener('change', e => { const el = e.target.closest('[data-ch]'); if (el && CH[el.dataset.ch]) CH[el.dataset.ch](el, e); });
 document.addEventListener('input', e => { const el = e.target; if (el.dataset.in === 'pct') { const o = document.getElementById(el.dataset.out); if (o) o.textContent = el.value + '%'; }
   if (el.dataset.in === 'q') { ui.q = el.value; const ts = filteredTasks(); $('#tlist').innerHTML = listHTML(ts); $('#cuenta').textContent = ts.length + (ts.length === 1 ? ' tarea' : ' tareas'); } });
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id !== 'loginForm') return; const un = $('#lgUser').value.trim().toLowerCase(), pw = $('#lgPass').value, u = S.users.find(x => x.username.toLowerCase() === un && x.pass === pw);
-  if (!u) { ui.msg = 'Usuario o contraseña incorrectos.'; return render(); } user = u; ui.msg = ''; put(LS_USER, u.id); if (location.hash && location.hash !== '#dashboard') location.hash = 'dashboard'; else go(); });
+document.addEventListener('submit', async e => { e.preventDefault(); if (e.target.id !== 'loginForm' || !sb) return; const m = ui.login || 'entrar', v = id => ($(id) || {}).value || '';
+  const em = v('#lgEmail').trim().toLowerCase(), pw = v('#lgPass'), pw2 = v('#lgPass2'), back = location.origin + location.pathname, btn = e.target.querySelector('button[type=submit]');
+  const say = (msg, ok) => { ui.msg = ok ? '' : msg; ui.ok = ok ? msg : ''; render(); };
+  if ((m === 'crear' || m === 'nueva') && pw.length < 8) return say('La contraseña debe tener al menos 8 caracteres.');
+  if ((m === 'crear' || m === 'nueva') && pw !== pw2) return say('Las dos contraseñas no son iguales.');
+  if (btn) btn.disabled = true;
+  try {
+    if (m === 'entrar') { const { error } = await sb.auth.signInWithPassword({ email: em, password: pw }); if (error) throw error; }
+    else if (m === 'crear') { const { data, error } = await sb.auth.signUp({ email: em, password: pw, options: { emailRedirectTo: back } }); if (error) throw error;
+      if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) throw new Error('already registered');
+      if (!data.session) { ui.login = 'entrar'; say('Cuenta creada. Te llegó un correo para confirmarla: ábrelo y luego inicia sesión aquí.', true); } }
+    else if (m === 'olvido') { const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: back }); if (error) throw error; ui.login = 'entrar'; say('Si el correo está autorizado, te llegó un enlace para crear una contraseña nueva.', true); }
+    else if (m === 'nueva') { const { error } = await sb.auth.updateUser({ password: pw }); if (error) throw error; recovering = false; history.replaceState(null, '', location.pathname + '#dashboard'); toast('Contraseña guardada.'); await enter(); }
+  } catch (err) { say(authTxt(err, m)); } finally { if (btn && btn.isConnected) btn.disabled = false; } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.panel) A.close(); });
 window.addEventListener('hashchange', go);
-S = loadState(); $('#logoImg').src = LOGO; { const id = get(LS_USER); user = id ? S.users.find(u => u.id === id) || null : null; } go();
+boot();
 
 </script>
 </body>

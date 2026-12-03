@@ -159,7 +159,7 @@ function mergeImport(state, incoming, todayISO, locked) {
     const mine = state.tasks.filter(t => t.board === b.id);
     incoming.tasks.filter(t => t.board === nb.id).forEach(nt => {
       const old = mine.find(t => t.key === nt.key);
-      if (!old) { nt.board = b.id; nt.id = 't' + Date.now().toString(36) + '_' + (nuevos++) + '_' + nt.src.row; state.tasks.push(nt); return; }
+      if (!old) { nt.board = b.id; nt.id = typeof newId === 'function' ? newId() : 't' + Date.now().toString(36) + '_' + nuevos + '_' + nt.src.row; nuevos++; state.tasks.push(nt); return; }
       const changed = old.avance !== nt.avance || old.comentario !== nt.comentario || old.detalle !== nt.detalle || norm(old.estado) !== norm(nt.estado);
       if (changed) {
         const txt = old.comentario !== nt.comentario && nt.comentario ? nt.comentario : old.detalle !== nt.detalle && nt.detalle ? nt.detalle : 'Actualizado desde el Excel';

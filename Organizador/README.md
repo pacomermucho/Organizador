@@ -4,9 +4,16 @@ Aplicación web para la Gerencia de Gestión Comercial: reuniones, tareas por su
 
 ## Estado actual
 
-- Los datos se guardan en el navegador de cada usuario. Todavía no se comparten entre personas.
-- La conexión con Supabase (datos compartidos, usuarios reales, recordatorios) es el siguiente paso.
-- Contraseña inicial de cada usuario: `CRE-usuario-2026!` (por ejemplo `CRE-gcs-2026!`). Cámbialas antes de un uso real.
+- Los datos se guardan en Supabase (proyecto `vbcpjucwoaovboymlsti`) y se comparten entre todos los usuarios. Los cambios de otros aparecen solos.
+- Cada persona entra con su correo y una contraseña propia. Solo pueden crear cuenta los correos de la tabla `usuarios_iniciales` (en la app: **Configuración**, bloque **Correos autorizados**).
+- La página usa solo la clave publicable de Supabase. La seguridad la dan las reglas por fila de la base (ver `supabase/migrations`).
+
+## Preparar la base de datos (una sola vez)
+
+En Supabase, menú **SQL Editor**, ejecuta en este orden el contenido de:
+
+1. `supabase/migrations/20261203000000_esquema_inicial.sql`
+2. `supabase/migrations/20261203010000_solo_correos_autorizados.sql`
 
 ## Estructura
 
