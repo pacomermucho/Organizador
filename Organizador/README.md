@@ -5,7 +5,7 @@ Aplicación web para la Gerencia de Gestión Comercial: reuniones, tareas por su
 ## Estado actual
 
 - Los datos se guardan en Supabase (proyecto `vbcpjucwoaovboymlsti`) y se comparten entre todos los usuarios. Los cambios de otros aparecen solos.
-- Cada persona entra con su correo y una contraseña propia. Solo pueden crear cuenta los correos de la tabla `usuarios_iniciales` (en la app: **Configuración**, bloque **Correos autorizados**).
+- Cada persona crea su cuenta con su propio correo. La primera cuenta queda como gerente; las demás esperan aprobación en **Configuración**, bloque **Solicitudes de acceso**. Un correo autorizado antes en **Correos autorizados** entra directo.
 - La página usa solo la clave publicable de Supabase. La seguridad la dan las reglas por fila de la base (ver `supabase/migrations`).
 
 ## Preparar la base de datos (una sola vez)
@@ -14,6 +14,7 @@ En Supabase, menú **SQL Editor**, ejecuta en este orden el contenido de:
 
 1. `supabase/migrations/20261203000000_esquema_inicial.sql`
 2. `supabase/migrations/20261203010000_solo_correos_autorizados.sql`
+3. `supabase/migrations/20261203020000_solicitar_acceso.sql`
 
 ## Estructura
 
