@@ -51,7 +51,7 @@ function defPrefs(isAdmin) { return { done: false, chart: 'circulo', canales: { 
   bloques: { kpis: true, subg: isAdmin, tableros: !isAdmin, dist: true, evol: true, reunion: true, venc: false, com: false, grupos: false, datos: false }, cols: { resp: true, vence: true, prio: false }, nav: { reportes: true, comunicacion: true, recordatorios: true } }; }
 
 /* ---------- base de datos compartida (Supabase) ---------- */
-const SB_URL = 'https://vbcpjucwoaovboymlsti.supabase.co', SB_KEY = 'sb_publishable_2enDehigG5j_QYKSUDcLGw_RT5xBxSo';
+const CFG = JSON.parse(document.getElementById('config').textContent), SB_URL = CFG.supabaseUrl, SB_KEY = CFG.supabaseKey; // se cambian en src/config.json
 const SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js';
 let sb = null, snap = null, chain = Promise.resolve(), syncTimer = null, busySync = false, lastSync = 0, reloadTimer = null, rtChan = null, entering = false, recovering = false;
 const isUUID = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''));
@@ -430,7 +430,7 @@ function vRec() { const d = P().dias, prox = proximas(14), ve = vencidas(), t0 =
   `<div class="stack"><section class="card"><h2>Próximos 14 días</h2>${prox.map(t => { const av = addDays(t.vence, -d); const estado = av <= t0 ? `<span class="pill venc">Aviso enviado</span>` : `<span class="pill neutral">Aviso el ${fmtD(av)}</span>`;
     return `<div class="mini" style="cursor:default"><span class="mini-t"><button class="link" data-act="open" data-id="${t.id}" style="text-align:left">${esc(t.title)}</button><small>Vence ${fmtD(t.vence)} · ${esc(t.dept)} · ${esc(t.responsable || 'Sin responsable')} · ${t.avance}%</small></span><span class="row">${light(t)}${estado}<button class="btn sm quiet" data-act="verAviso" data-msg="${esc(txt(t))}">Ver aviso</button></span></div>`; }).join('') || '<p class="muted">Ninguna tarea abierta vence en los próximos 14 días.</p>'}</section>
   <section class="card"><h2>Vencidas sin terminar <span class="pill venc">${ve.length}</span></h2><p class="muted small">Tareas abiertas cuya fecha de vencimiento ya pasó.</p>${(ui.showVenc ? ve : ve.slice(0, 5)).map(t => miniTask(t, `${light(t)} · ${esc(t.responsable || 'Sin responsable')} · ${esc((board(t.board) || {}).name)}`)).join('')}${ve.length > 5 ? `<p style="margin-top:.6rem"><button class="link" data-act="toggleVenc">${ui.showVenc ? 'Mostrar menos' : 'Mostrar las ' + ve.length}</button></p>` : ''}</section>
-  <p class="note sim">En este prototipo los avisos se muestran aquí y en el Dashboard. Los avisos por correo se activan al conectar la base de datos. WhatsApp y el chatbot de CRE estarán disponibles próximamente.</p></div>`;
+  <p class="note sim">Por ahora los avisos se muestran aquí y en el Dashboard. El envío por correo todavía no está activo. WhatsApp y el chatbot de CRE estarán disponibles próximamente.</p></div>`;
 }
 
 /* ---------- EXCEL ---------- */
@@ -492,8 +492,6 @@ async function getTemplate() {
   return null; }
 async function saveFile(filename, data) {
   const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  let dl = null; try { if (window.claude && window.claude.use) dl = await window.claude.use('downloads'); } catch (e) { }
-  if (dl) { try { await dl.save({ filename, data: blob }); return 'Archivo descargado: ' + filename; } catch (e) { return e && e.code === 'declined' ? 'Descarga cancelada.' : e && e.code === 'rejected_extension' ? 'Este tipo de archivo no se puede descargar desde aquí.' : 'No se pudo descargar aquí. Abre la página en un navegador de computadora e inténtalo de nuevo.'; } }
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); a.remove(); return 'Archivo generado: ' + filename; } catch (e) { return 'Este visor no permite descargas.'; } }
 async function exportar(orig) { toast('Preparando el Excel…');
   try { const X = await loadExcelJS(); const st = JSON.parse(JSON.stringify(S)); let wb, nota = '';

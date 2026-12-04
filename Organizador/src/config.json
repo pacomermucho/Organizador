@@ -1,0 +1,5 @@
+{
+  "_nota": "Datos del proyecto de Supabase: menú Project Settings > API Keys (clave publicable) y Data API (URL). Nunca pongas aquí la clave secreta.",
+  "supabaseUrl": "https://vbcpjucwoaovboymlsti.supabase.co",
+  "supabaseKey": "sb_publishable_2enDehigG5j_QYKSUDcLGw_RT5xBxSo"
+}

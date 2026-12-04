@@ -402,12 +402,12 @@ insert into public.subgerencias (sigla, nombre) values
 
 insert into public.permisos (id) values (true);
 
--- Correos de prueba. Cámbialos por los reales antes de crear los usuarios.
+-- Correos de prueba. El script 3 los borra cuando se crea la primera cuenta.
 insert into public.usuarios_iniciales (email, nombre, rol, subgerencia) values
-  ('gc@organizador.test',  'Henry Vaca Vargas',             'gerente',    null),
-  ('gcs@organizador.test', 'Cesar D. Menacho',              'subgerente', 'GCS'),
-  ('gca@organizador.test', 'Carolina Gomez',                'subgerente', 'GCA'),
-  ('gcn@organizador.test', 'Robert Vaca',                   'subgerente', 'GCN'),
-  ('gcr@organizador.test', 'Cristhian Salvatierra Heredia', 'subgerente', 'GCR'),
-  ('gcc@organizador.test', 'Ronaldo Castedo',               'subgerente', 'GCC'),
-  ('gct@organizador.test', 'José Eduardo Añez',             'subgerente', 'GCT');
+  ('gc@organizador.test',  'Gerencia GC',                   'gerente',    null),
+  ('gcs@organizador.test', 'Subgerencia GCS',               'subgerente', 'GCS'),
+  ('gca@organizador.test', 'Subgerencia GCA',                'subgerente', 'GCA'),
+  ('gcn@organizador.test', 'Subgerencia GCN',                   'subgerente', 'GCN'),
+  ('gcr@organizador.test', 'Subgerencia GCR',               'subgerente', 'GCR'),
+  ('gcc@organizador.test', 'Subgerencia GCC',               'subgerente', 'GCC'),
+  ('gct@organizador.test', 'Subgerencia GCT',               'subgerente', 'GCT');

@@ -6,56 +6,5 @@
     "GCR": "Atención al Consumidor Sistemas Regionales",
     "GCC": "Cobranzas",
     "GCT": "Gestión y Aplicación de Tarifas"
-  },
-  "users": [
-    {
-      "id": "GC",
-      "username": "gc",
-      "nombre": "Henry Vaca Vargas",
-      "role": "admin",
-      "dept": null
-    },
-    {
-      "id": "GCS",
-      "username": "gcs",
-      "nombre": "Cesar D. Menacho",
-      "role": "dept",
-      "dept": "GCS"
-    },
-    {
-      "id": "GCA",
-      "username": "gca",
-      "nombre": "Carolina Gomez",
-      "role": "dept",
-      "dept": "GCA"
-    },
-    {
-      "id": "GCN",
-      "username": "gcn",
-      "nombre": "Robert Vaca",
-      "role": "dept",
-      "dept": "GCN"
-    },
-    {
-      "id": "GCR",
-      "username": "gcr",
-      "nombre": "Cristhian Salvatierra Heredia",
-      "role": "dept",
-      "dept": "GCR"
-    },
-    {
-      "id": "GCC",
-      "username": "gcc",
-      "nombre": "Ronaldo Castedo",
-      "role": "dept",
-      "dept": "GCC"
-    },
-    {
-      "id": "GCT",
-      "username": "gct",
-      "nombre": "José Eduardo Añez",
-      "role": "dept",
-      "dept": "GCT"
-    }
-  ]
+  }
 }
